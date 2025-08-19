@@ -1,0 +1,171 @@
+// Firestore Security Rules para Sistema de Gestão
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Função para verificar se o usuário está autenticado
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Função para verificar se o usuário é administrador
+    function isAdmin() {
+      return isAuthenticated() && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'administrador';
+    }
+    
+    // Função para verificar se o usuário é gerente ou administrador
+    function isManagerOrAdmin() {
+      return isAuthenticated() && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['administrador', 'gerente'];
+    }
+    
+    // Função para verificar se é o próprio usuário ou admin
+    function isOwnerOrAdmin(userId) {
+      return isAuthenticated() && 
+             (request.auth.uid == userId || isAdmin());
+    }
+    
+    // Regras para a coleção de usuários
+    match /users/{userId} {
+      // Leitura: apenas usuários autenticados podem ler
+      allow read: if isAuthenticated();
+      
+      // Criação: apenas administradores podem criar usuários
+      allow create: if isAdmin() && 
+                       validateUserData() &&
+                       request.resource.data.createdAt == request.time &&
+                       request.resource.data.updatedAt == request.time;
+      
+      // Atualização: administradores podem atualizar qualquer usuário,
+      // usuários podem atualizar apenas seus próprios dados (exceto role)
+      allow update: if (isAdmin() && validateUserData()) ||
+                       (isOwnerOrAdmin(userId) && 
+                        validateUserSelfUpdate() &&
+                        request.resource.data.updatedAt == request.time);
+      
+      // Exclusão: apenas administradores podem deletar usuários
+      allow delete: if isAdmin();
+      
+      // Validação dos dados do usuário
+      function validateUserData() {
+        let data = request.resource.data;
+        return data.keys().hasAll(['email', 'nome', 'role', 'createdAt', 'updatedAt']) &&
+               data.email is string && data.email.size() > 0 &&
+               data.nome is string && data.nome.size() > 0 &&
+               data.role in ['administrador', 'gerente', 'financeiro'];
+      }
+      
+      // Validação para auto-atualização (usuário não pode mudar próprio role)
+      function validateUserSelfUpdate() {
+        let data = request.resource.data;
+        return data.role == resource.data.role && // Role não pode ser alterado pelo próprio usuário
+               validateUserData();
+      }
+    }
+    
+    // Regras para a coleção de clientes
+    match /clientes/{clienteId} {
+      // Leitura: todos os usuários autenticados podem ler clientes
+      allow read: if isAuthenticated();
+      
+      // Criação: usuários autenticados podem criar clientes
+      allow create: if isAuthenticated() && 
+                       validateClienteData() &&
+                       request.resource.data.createdAt == request.time &&
+                       request.resource.data.updatedAt == request.time &&
+                       request.resource.data.createdBy == request.auth.uid;
+      
+      // Atualização: gerentes e administradores podem atualizar,
+      // ou o usuário que criou o cliente
+      allow update: if isAuthenticated() && 
+                       validateClienteUpdate() &&
+                       request.resource.data.updatedAt == request.time &&
+                       (isManagerOrAdmin() || resource.data.createdBy == request.auth.uid);
+      
+      // Exclusão: apenas gerentes e administradores podem deletar
+      allow delete: if isManagerOrAdmin();
+      
+      // Subcoleção de histórico
+      match /historico/{historicoId} {
+        // Leitura: todos os usuários autenticados podem ler o histórico
+        allow read: if isAuthenticated();
+        
+        // Criação: apenas através de atualização do cliente (controlado pela aplicação)
+        allow create: if isAuthenticated() && 
+                         validateHistoricoData() &&
+                         request.resource.data.createdAt == request.time;
+        
+        // Atualização e exclusão: não permitidas (histórico é imutável)
+        allow update, delete: if false;
+        
+        // Validação dos dados do histórico
+        function validateHistoricoData() {
+          let data = request.resource.data;
+          return data.keys().hasAll(['createdBy', 'updatedAt', 'createdAt']) &&
+                 data.createdBy is string &&
+                 data.updatedAt is timestamp &&
+                 data.createdAt is timestamp;
+        }
+      }
+      
+      // Validação dos dados do cliente
+      function validateClienteData() {
+        let data = request.resource.data;
+        let requiredFields = [
+          'nome', 'cpf', 'telefone', 'construtora', 'createdAt', 'updatedAt', 'createdBy',
+          'updatedBy', 'agua', 'cartaoCredito', 'chequeEspecial', 'condominio',
+          'iptu', 'matricula', 'prestacaoHabitacional', 'procuracao',
+          'saldoDevedorCaixa', 'saldoDevedorConstrutora', 'comissaoImobiliaria',
+          'itbi', 'taxaVista', 'taxaCaixa', 'registroImoveis', 'custoTotal',
+          'lucroPercentualDesejado', 'lucroPercentual', 'lucroValor', 'precoVenda'
+        ];
+        
+        return data.keys().hasAll(requiredFields) &&
+               data.nome is string && data.nome.size() > 0 &&
+               data.cpf is number && data.cpf > 0 &&
+               data.telefone is string && data.telefone.size() > 0 &&
+               data.construtora is string && data.construtora.size() > 0 &&
+               data.createdBy is string &&
+               data.updatedBy is string &&
+               // Validar que os valores numéricos são válidos
+               data.agua is number && data.agua >= 0 &&
+               data.custoTotal is number && data.custoTotal >= 0 &&
+               data.precoVenda is number && data.precoVenda >= 0;
+      }
+      
+      // Validação para atualização de clientes
+      function validateClienteUpdate() {
+        let data = request.resource.data;
+        return data.updatedBy == request.auth.uid &&
+               // Campos que não podem ser alterados
+               data.createdAt == resource.data.createdAt &&
+               data.createdBy == resource.data.createdBy;
+      }
+    }
+    
+    // Regras para a coleção de referências de CPF (previne duplicatas)
+    match /cpf_references/{cpfDoc} {
+      // Leitura: apenas administradores e gerentes podem ler
+      allow read: if isManagerOrAdmin();
+      
+      // Criação: apenas durante criação de cliente (controlado pela aplicação)
+      allow create: if isAuthenticated() &&
+                       request.resource.data.keys().hasAll(['clienteId', 'cpf', 'createdAt']) &&
+                       request.resource.data.cpf is number &&
+                       request.resource.data.clienteId is string &&
+                       request.resource.data.createdAt == request.time;
+      
+      // Atualização: não permitida
+      allow update: if false;
+      
+      // Exclusão: apenas durante exclusão de cliente (controlado pela aplicação)
+      allow delete: if isManagerOrAdmin();
+    }
+    
+    // Regra padrão: negar acesso a todas as outras coleções
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,207 @@
+import { Input } from "../ui/input";
+import { Label } from "../ui/label";
+import { TabsContent } from "../ui/tabs";
+import { LucroResultado } from "../Contents/lucro-resultado";
+import { useFormCadastro } from "../../contexts/form-cadastro-context";
+import { useAuth } from "../../contexts/auth-context";
+import {
+  formatCurrencyInput,
+  unformatCurrencyAsInteger,
+  formatPercentageAutoInput,
+  unformatPercentage,
+  validatePercentageAutoInput,
+} from "../../lib/formatters";
+
+export function LucroCalculator() {
+  const { formData, updateFormData, calculateTotals, errors, hasFieldError } =
+    useFormCadastro();
+  const { user } = useAuth();
+
+  // Verificar se é usuário financeiro
+  const isFinanceiro = user?.role === "financeiro";
+
+  // Se for usuário financeiro, mostrar mensagem de acesso negado
+  if (isFinanceiro) {
+    return (
+      <TabsContent value="lucro_cliente" className="space-y-6">
+        <div className="text-center p-8 bg-gray-50 rounded-lg border-2 border-dashed border-gray-300">
+          <div className="w-16 h-16 mx-auto mb-4 bg-red-100 rounded-full flex items-center justify-center">
+            <svg
+              className="w-8 h-8 text-red-600"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.996-.833-2.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z"
+              />
+            </svg>
+          </div>
+          <h3 className="text-lg font-semibold text-gray-900 mb-2">
+            Acesso Restrito
+          </h3>
+          <p className="text-gray-600">
+            Usuários com perfil "Financeiro" não têm acesso às informações de
+            lucro.
+          </p>
+        </div>
+      </TabsContent>
+    );
+  }
+
+  // Calcular valores em tempo real
+  const { custoTotal, lucroValor, precoVenda, lucroPercentual } =
+    calculateTotals();
+
+  // Handler para campo de lucro em valor
+  const handleLucroValorChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawValue = e.target.value;
+
+    // Formatar automaticamente como moeda brasileira
+    const formatted = formatCurrencyInput(rawValue);
+
+    // Enviar o valor não formatado para os cálculos (em centavos para manter POS)
+    const unformatted = unformatCurrencyAsInteger(formatted);
+    updateFormData("lucroValorDesejado", unformatted);
+  };
+
+  // Handler para campo de percentual de lucro (com formatação automática)
+  const handlePercentualChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawValue = e.target.value;
+
+    // Formatar automaticamente com casas decimais (como campos monetários)
+    const formatted = formatPercentageAutoInput(rawValue);
+
+    // Enviar o valor não formatado para os cálculos (em centavos para manter POS)
+    const unformatted = unformatPercentage(formatted);
+    updateFormData("lucroPercentualDesejado", unformatted);
+  };
+
+  // Handler para focar nos campos - apaga valor atual mas não zera o campo oposto se há custos
+  const handleFocusLucroValor = (e: React.FocusEvent<HTMLInputElement>) => {
+    e.target.value = "";
+    updateFormData("lucroValorDesejado", "0");
+    // Só zerar o campo percentual se não há custos (evita perder cálculos automáticos)
+    if (custoTotal === 0) {
+      updateFormData("lucroPercentualDesejado", "0");
+    }
+  };
+
+  const handleFocusPercentual = (e: React.FocusEvent<HTMLInputElement>) => {
+    e.target.value = "";
+    updateFormData("lucroPercentualDesejado", "0");
+    // Só zerar o campo valor se não há custos (evita perder cálculos automáticos)
+    if (custoTotal === 0) {
+      updateFormData("lucroValorDesejado", "0");
+    }
+  };
+
+  // Função para formatar valores monetários
+  const formatCurrency = (value: number): string => {
+    if (isNaN(value)) return "R$ 0,00";
+    return new Intl.NumberFormat("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(value);
+  };
+
+  // Função para formatar valores percentuais
+  const formatPercentage = (value: number): string => {
+    if (isNaN(value)) return "0,00%";
+    return new Intl.NumberFormat("pt-BR", {
+      style: "percent",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(value / 100);
+  };
+
+  return (
+    <TabsContent
+      value="lucro_cliente"
+      className="grid grid-cols-1 grid-rows-6 lg:grid-cols-2 lg:grid-rows-3 gap-2.5"
+    >
+      <div className="flex flex-col gap-0.5 flex-1 w-full row-start-1 lg:col-start-1">
+        <Label htmlFor="lucro_percentual_desejado">
+          Percentual de Lucro Desejado (%) *
+        </Label>
+
+        <Input
+          type="text"
+          placeholder="0,00"
+          id="lucro_percentual_desejado"
+          value={formatPercentageAutoInput(
+            formData.lucroPercentualDesejado || "0"
+          )}
+          onChange={handlePercentualChange}
+          onKeyDown={validatePercentageAutoInput}
+          onFocus={handleFocusPercentual}
+          className={
+            hasFieldError("lucroPercentualDesejado") ? "border-red-500" : ""
+          }
+        />
+        {errors.lucroPercentualDesejado && (
+          <span className="text-red-500 text-xs mt-1">
+            {errors.lucroPercentualDesejado}
+          </span>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-0.5 flex-1 w-full row-start-2 lg:col-start-2 lg:row-start-1">
+        <Label htmlFor="lucro_valor_desejado">
+          Lucro Desejado em Valor (R$) *
+        </Label>
+
+        <Input
+          type="text"
+          placeholder="0,00"
+          id="lucro_valor_desejado"
+          value={formatCurrencyInput(formData.lucroValorDesejado || "0")}
+          onChange={handleLucroValorChange}
+          onFocus={handleFocusLucroValor}
+          inputMode="numeric"
+          className={
+            hasFieldError("lucroValorDesejado") ? "border-red-500" : ""
+          }
+        />
+        {errors.lucroValorDesejado && (
+          <span className="text-red-500 text-xs mt-1">
+            {errors.lucroValorDesejado}
+          </span>
+        )}
+      </div>
+
+      <div className="row-start-3 lg:col-start-1 lg:row-start-2">
+        <LucroResultado
+          title="Lucro em Percentual"
+          value={formatPercentage(lucroPercentual)}
+        />
+      </div>
+
+      <div className="row-start-4 lg:col-start-2 lg:row-start-2">
+        <LucroResultado
+          title="Lucro em Valor"
+          value={formatCurrency(lucroValor)}
+        />
+      </div>
+
+      <div className="row-start-5 lg:col-start-1 lg:row-start-3">
+        <LucroResultado
+          title="Custo Total"
+          value={formatCurrency(custoTotal)}
+        />
+      </div>
+
+      <div className="row-start-6 lg:col-start-2 lg:row-start-3">
+        <LucroResultado
+          title="Preço de Venda"
+          value={formatCurrency(precoVenda)}
+        />
+      </div>
+    </TabsContent>
+  );
+}
