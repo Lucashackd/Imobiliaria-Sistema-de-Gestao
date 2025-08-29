@@ -13,7 +13,7 @@ export function LoginScreen() {
   const [validationError, setValidationError] = useState("");
   const [showForgotPassword, setShowForgotPassword] = useState(false);
 
-  const companyLogo = import.meta.env.VITE_PUBLIC_LOGO_URL;
+  const companyLogo = import.meta.env.VITE_PUBLIC_LOGO_LIGHT_URL;
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();

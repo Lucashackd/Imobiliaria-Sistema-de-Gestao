@@ -273,7 +273,7 @@ export const InputCustosTab = (props: inputCustosProps) => {
             <Paperclip />
             <span className="font-stretch-condensed">
               {hasValue && !camposNaoObrigatorios.includes(props.comprovanteId)
-                ? "Anexar Comprovante (Obrigatório)"
+                ? <span className="text-red-500">Anexar Comprovante *</span>
                 : "Anexar Comprovante"}
             </span>
           </Button>
